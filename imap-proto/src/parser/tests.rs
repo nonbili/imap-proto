@@ -550,6 +550,28 @@ fn test_uid_fetch_extra_space() {
 }
 
 #[test]
+fn test_fetch_missing_space_after_literal() {
+    // QQ Mail and Strato/Open-Xchange omit the SP after a literal.
+    const RESPONSE: &[u8] = b"* 1 FETCH (UID 7 RFC822.HEADER {27}\r\nFrom: alice@example.com\r\n\r\nBODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 4 1) FLAGS (\\Seen))\r\n";
+
+    match parse_response(RESPONSE) {
+        Ok((rest, Response::Fetch(1, attrs))) => {
+            assert!(rest.is_empty());
+            assert_eq!(attrs.len(), 4);
+            assert_eq!(
+                attrs[1],
+                AttributeValue::Rfc822Header(Some(Cow::Borrowed(
+                    &b"From: alice@example.com\r\n\r\n"[..]
+                )))
+            );
+            assert!(matches!(attrs[2], AttributeValue::BodyStructure(_)));
+            assert!(matches!(attrs[3], AttributeValue::Flags(_)));
+        }
+        rsp => panic!("unexpected response {rsp:?}"),
+    }
+}
+
+#[test]
 fn test_header_fields() {
     const RESPONSE: &[u8] = b"* 1 FETCH (UID 1 BODY[HEADER.FIELDS (CHAT-VERSION)] {21}\r\nChat-Version: 1.0\r\n\r\n)\r\n";
 

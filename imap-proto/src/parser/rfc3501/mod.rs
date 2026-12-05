@@ -10,7 +10,7 @@ use std::str::from_utf8;
 use nom::{
     branch::alt,
     bytes::streaming::{tag, tag_no_case, take_while, take_while1},
-    character::streaming::char,
+    character::streaming::{char, space0},
     combinator::{map, map_res, opt, recognize, value},
     multi::{many0, many1},
     sequence::{delimited, pair, preceded, terminated, tuple},
@@ -584,8 +584,21 @@ fn msg_att(i: &[u8]) -> IResult<&[u8], AttributeValue<'_>> {
     ))(i)
 }
 
+// Like `parenthesized_nonempty_list(msg_att)`, but with the SP between items
+// optional: some servers (QQ Mail, Strato/Open-Xchange) send the next item
+// right after a literal, e.g. `RFC822.HEADER {27}\r\n...\r\n\r\nBODYSTRUCTURE`.
 fn msg_att_list(i: &[u8]) -> IResult<&[u8], Vec<AttributeValue<'_>>> {
-    parenthesized_nonempty_list(msg_att)(i)
+    delimited(
+        char('('),
+        map(
+            pair(msg_att, many0(preceded(opt(char(' ')), msg_att))),
+            |(first, mut rest)| {
+                rest.insert(0, first);
+                rest
+            },
+        ),
+        tuple((space0, char(')'))),
+    )(i)
 }
 
 // message-data    = nz-number SP ("EXPUNGE" / ("FETCH" SP msg-att))
