@@ -572,6 +572,16 @@ fn test_fetch_missing_space_after_literal() {
 }
 
 #[test]
+fn test_fetch_internaldate_nil_is_an_error() {
+    for response in [
+        &b"* 1 FETCH (UID 1 INTERNALDATE NIL)\r\n"[..],
+        &b"* 1 FETCH (UID 1INTERNALDATE NIL)\r\n"[..],
+    ] {
+        assert!(matches!(parse_response(response), Err(nom::Err::Error(_))));
+    }
+}
+
+#[test]
 fn test_header_fields() {
     const RESPONSE: &[u8] = b"* 1 FETCH (UID 1 BODY[HEADER.FIELDS (CHAT-VERSION)] {21}\r\nChat-Version: 1.0\r\n\r\n)\r\n";
 

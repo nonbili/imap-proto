@@ -11,7 +11,7 @@ use nom::{
     branch::alt,
     bytes::streaming::{tag, tag_no_case, take_while, take_while1},
     character::streaming::{char, space0},
-    combinator::{map, map_res, opt, recognize, value},
+    combinator::{map, map_opt, map_res, opt, recognize, value},
     multi::{many0, many1},
     sequence::{delimited, pair, preceded, terminated, tuple},
     IResult,
@@ -508,9 +508,10 @@ fn msg_att_envelope(i: &[u8]) -> IResult<&[u8], AttributeValue<'_>> {
 }
 
 fn msg_att_internal_date(i: &[u8]) -> IResult<&[u8], AttributeValue<'_>> {
-    map(
+    // `NIL` is not a valid date-time: reject it rather than panic.
+    map_opt(
         preceded(tag_no_case("INTERNALDATE "), nstring_utf8),
-        |date| AttributeValue::InternalDate(Cow::Borrowed(date.unwrap())),
+        |date| date.map(|date| AttributeValue::InternalDate(Cow::Borrowed(date))),
     )(i)
 }
 
