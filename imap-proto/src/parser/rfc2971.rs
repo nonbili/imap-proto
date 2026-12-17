@@ -9,11 +9,11 @@ use std::{borrow::Cow, collections::HashMap};
 
 use nom::{
     branch::alt,
-    bytes::complete::tag_no_case,
-    character::complete::{char, space0, space1},
-    combinator::map,
-    multi::many0,
-    sequence::{preceded, separated_pair, tuple},
+    bytes::streaming::tag_no_case,
+    character::streaming::{char, space0, space1},
+    combinator::{map, opt},
+    multi::separated_list0,
+    sequence::{delimited, preceded, separated_pair},
     IResult,
 };
 
@@ -34,18 +34,12 @@ fn id_param(i: &[u8]) -> IResult<&[u8], (&str, Option<&str>)> {
 // [RFC2971 - Formal Syntax](https://tools.ietf.org/html/rfc2971#section-4)
 fn id_param_list_not_nil(i: &[u8]) -> IResult<&[u8], HashMap<&str, &str>> {
     map(
-        tuple((
+        delimited(
             char('('),
-            id_param,
-            many0(tuple((space1, id_param))),
+            separated_list0(space1, id_param),
             preceded(space0, char(')')),
-        )),
-        |(_, first_param, rest_params, _)| {
-            let mut params = vec![first_param];
-            for (_, p) in rest_params {
-                params.push(p)
-            }
-
+        ),
+        |params| {
             params
                 .into_iter()
                 .filter(|(_k, v)| v.is_some())
@@ -64,10 +58,14 @@ fn id_param_list(i: &[u8]) -> IResult<&[u8], Option<HashMap<&str, &str>>> {
 
 // id_response ::= "ID" SPACE id_params_list
 // [RFC2971 - Formal Syntax](https://tools.ietf.org/html/rfc2971#section-4)
+//
+// Meron patch (nonbili/meron#331): this file uses streaming combinators, so a
+// response split across reads is incomplete rather than an error. A bare "ID"
+// with no parameter list is accepted as NIL, and "()" as an empty list.
 pub(crate) fn resp_id(i: &[u8]) -> IResult<&[u8], Response<'_>> {
     let (rest, map) = map(
-        tuple((tag_no_case("ID"), space1, id_param_list)),
-        |(_id, _sp, p)| p,
+        preceded(tag_no_case("ID"), opt(preceded(space1, id_param_list))),
+        Option::flatten,
     )(i)?;
 
     Ok((

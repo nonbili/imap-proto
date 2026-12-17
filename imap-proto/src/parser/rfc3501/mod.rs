@@ -10,8 +10,8 @@ use std::str::from_utf8;
 use nom::{
     branch::alt,
     bytes::streaming::{tag, tag_no_case, take_while, take_while1},
-    character::streaming::char,
-    combinator::{map, map_res, opt, recognize, value},
+    character::streaming::{char, space0},
+    combinator::{map, map_opt, map_res, opt, recognize, value},
     multi::{many0, many1},
     sequence::{delimited, pair, preceded, terminated, tuple},
     IResult,
@@ -508,9 +508,10 @@ fn msg_att_envelope(i: &[u8]) -> IResult<&[u8], AttributeValue<'_>> {
 }
 
 fn msg_att_internal_date(i: &[u8]) -> IResult<&[u8], AttributeValue<'_>> {
-    map(
+    // Meron patch: `NIL` is not a valid date-time, so reject it rather than panic.
+    map_opt(
         preceded(tag_no_case("INTERNALDATE "), nstring_utf8),
-        |date| AttributeValue::InternalDate(Cow::Borrowed(date.unwrap())),
+        |date| date.map(|date| AttributeValue::InternalDate(Cow::Borrowed(date))),
     )(i)
 }
 
@@ -584,8 +585,21 @@ fn msg_att(i: &[u8]) -> IResult<&[u8], AttributeValue<'_>> {
     ))(i)
 }
 
+// Meron patch (nonbili/meron#231): like `parenthesized_nonempty_list(msg_att)`,
+// but with the SP between items optional: some servers (QQ Mail, Strato/Open-Xchange) send the next item
+// right after a literal, e.g. `RFC822.HEADER {27}\r\n...\r\n\r\nBODYSTRUCTURE`.
 fn msg_att_list(i: &[u8]) -> IResult<&[u8], Vec<AttributeValue<'_>>> {
-    parenthesized_nonempty_list(msg_att)(i)
+    delimited(
+        char('('),
+        map(
+            pair(msg_att, many0(preceded(opt(char(' ')), msg_att))),
+            |(first, mut rest)| {
+                rest.insert(0, first);
+                rest
+            },
+        ),
+        tuple((space0, char(')'))),
+    )(i)
 }
 
 // message-data    = nz-number SP ("EXPUNGE" / ("FETCH" SP msg-att))

@@ -550,6 +550,38 @@ fn test_uid_fetch_extra_space() {
 }
 
 #[test]
+fn test_fetch_missing_space_after_literal() {
+    // QQ Mail and Strato/Open-Xchange omit the SP after a literal.
+    const RESPONSE: &[u8] = b"* 1 FETCH (UID 7 RFC822.HEADER {27}\r\nFrom: alice@example.com\r\n\r\nBODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 4 1) FLAGS (\\Seen))\r\n";
+
+    match parse_response(RESPONSE) {
+        Ok((rest, Response::Fetch(1, attrs))) => {
+            assert!(rest.is_empty());
+            assert_eq!(attrs.len(), 4);
+            assert_eq!(
+                attrs[1],
+                AttributeValue::Rfc822Header(Some(Cow::Borrowed(
+                    &b"From: alice@example.com\r\n\r\n"[..]
+                )))
+            );
+            assert!(matches!(attrs[2], AttributeValue::BodyStructure(_)));
+            assert!(matches!(attrs[3], AttributeValue::Flags(_)));
+        }
+        rsp => panic!("unexpected response {rsp:?}"),
+    }
+}
+
+#[test]
+fn test_fetch_internaldate_nil_is_an_error() {
+    for response in [
+        &b"* 1 FETCH (UID 1 INTERNALDATE NIL)\r\n"[..],
+        &b"* 1 FETCH (UID 1INTERNALDATE NIL)\r\n"[..],
+    ] {
+        assert!(matches!(parse_response(response), Err(nom::Err::Error(_))));
+    }
+}
+
+#[test]
 fn test_header_fields() {
     const RESPONSE: &[u8] = b"* 1 FETCH (UID 1 BODY[HEADER.FIELDS (CHAT-VERSION)] {21}\r\nChat-Version: 1.0\r\n\r\n)\r\n";
 
@@ -960,4 +992,39 @@ fn test_parsing_of_bye_response() {
         )) => {}
         rsp => panic!("unexpected response {rsp:?}"),
     };
+}
+
+#[test]
+fn test_id_split_at_any_byte_is_incomplete() {
+    for response in [
+        &b"* ID (\"name\" \"Cyrus\" \"os\" NIL )\r\n"[..],
+        b"* ID NIL\r\n",
+        b"* ID\r\n",
+    ] {
+        for end in 0..response.len() {
+            match parse_response(&response[..end]) {
+                Err(nom::Err::Incomplete(_)) => {}
+                rsp => panic!("should be incomplete at {end}: {rsp:?}"),
+            }
+        }
+        assert!(matches!(
+            parse_response(response),
+            Ok((b"", Response::Id(_)))
+        ));
+    }
+}
+
+#[test]
+fn test_id_without_parameters() {
+    for response in [&b"* ID\r\n"[..], b"* ID \r\n", b"* ID NIL\r\n"] {
+        assert_eq!(parse_response(response), Ok((&b""[..], Response::Id(None))));
+    }
+    assert_eq!(
+        parse_response(b"* ID ()\r\n"),
+        Ok((&b""[..], Response::Id(Some(Default::default()))))
+    );
+    assert!(matches!(
+        parse_response(b"* ID garbage\r\n"),
+        Err(nom::Err::Error(_))
+    ));
 }
